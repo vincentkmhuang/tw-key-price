@@ -12,6 +12,7 @@ from __future__ import annotations
 import hmac
 import html
 import os
+import textwrap
 import time
 from typing import Any
 
@@ -258,7 +259,17 @@ CUSTOM_CSS = """
   }
 </style>
 """
-st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
+def _render_html(markup: str) -> None:
+    """Render HTML via st.markdown with zero blank lines or leading indentation.
+
+    Prevents CommonMark from interpreting 4+ space indented HTML lines after a
+    blank line as a Markdown code block (<pre><code>).
+    """
+    clean = "\n".join(line.strip() for line in markup.splitlines() if line.strip())
+    st.markdown(clean, unsafe_allow_html=True)
+
+
+_render_html(CUSTOM_CSS)
 
 
 # ---------------------------------------------------------------------------
@@ -321,7 +332,7 @@ def check_access_gate() -> bool:
     if st.session_state.get("kp_access_unlocked"):
         return True
 
-    st.markdown(
+    _render_html(
         """
         <div class="kp-banner">
           <div>
@@ -330,8 +341,7 @@ def check_access_gate() -> bool:
           </div>
           <span class="kp-banner-tag">Private Share</span>
         </div>
-        """,
-        unsafe_allow_html=True,
+        """
     )
     with st.form("access_gate_form"):
         entered = st.text_input("請輸入存取通關碼", type="password", placeholder="請輸入分享者提供的通關碼")
@@ -578,11 +588,15 @@ def build_key_price_figure(
         fig.update_xaxes(visible=False, row=2, col=2)
         fig.update_yaxes(visible=False, row=2, col=2)
 
-    # Clean sparse X-axis date ticks (no weekend/holiday gaps on category axis)
+    # Clean sparse X-axis date ticks (no weekend/holiday gaps or right-edge overlap)
     step = max(1, len(dates) // 7)
-    tick_vals = dates[::step]
+    tick_vals = list(dates[::step])
     if dates and tick_vals[-1] != dates[-1]:
-        tick_vals.append(dates[-1])
+        last_idx = dates.index(tick_vals[-1])
+        if (len(dates) - 1) - last_idx < max(1, step // 2):
+            tick_vals[-1] = dates[-1]
+        else:
+            tick_vals.append(dates[-1])
 
     fig.update_xaxes(
         type="category",
@@ -721,7 +735,7 @@ def render_hero_card(analysis: dict) -> None:
       </div>
     </div>
     """
-    st.markdown(html_block, unsafe_allow_html=True)
+    _render_html(html_block)
 
 
 def render_zones_card(analysis: dict) -> None:
@@ -751,7 +765,7 @@ def render_zones_card(analysis: dict) -> None:
         )
 
     body = "".join(items_html) if items_html else '<p class="kp-meta">目前沒有可計算的關鍵價位帶。</p>'
-    st.markdown(
+    _render_html(
         f"""
         <div class="kp-card">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px">
@@ -763,8 +777,7 @@ def render_zones_card(analysis: dict) -> None:
           </div>
           {body}
         </div>
-        """,
-        unsafe_allow_html=True,
+        """
     )
 
 
@@ -796,7 +809,7 @@ def render_structure_details(analysis: dict) -> None:
         else "觀察區間內無未回補 ≥2% 跳空缺口。"
     )
 
-    st.markdown(
+    _render_html(
         f"""
         <div class="kp-card">
           <h3 style="margin:0 0 12px;font-size:16.5px">均線穿越與前高／前低結構檢核明細</h3>
@@ -821,8 +834,7 @@ def render_structure_details(analysis: dict) -> None:
             </div>
           </div>
         </div>
-        """,
-        unsafe_allow_html=True,
+        """
     )
 
 
@@ -833,7 +845,7 @@ def main() -> None:
     if not check_access_gate():
         return
 
-    st.markdown(
+    _render_html(
         """
         <div class="kp-banner">
           <div>
@@ -842,8 +854,7 @@ def main() -> None:
           </div>
           <span class="kp-banner-tag">台股慣例：紅漲綠跌</span>
         </div>
-        """,
-        unsafe_allow_html=True,
+        """
     )
 
     catalog = get_catalog_cached()
@@ -986,26 +997,27 @@ def main() -> None:
     # 5. Methodology Expander & Disclaimer
     with st.expander("📖 六大確定性關鍵價位維度說明"):
         st.markdown(
-            """
-            1. **歷史成交密集區（Volume Profile，日線估算 `[ESTIMATE]`）**：計算觀察區間最大量核心帶（VPOC）、70% 核心成交帶（VAL–VAH）與前三大高量節點（HVN）。
-            2. **波段轉折支撐／壓力聚類（Swing Pivot Clustering）**：偵測波段局部高低點並以 ±3% 聚類，列出實際測試次數與發生日期。
-            3. **統計極端與均線位階**：日線與週線 Bollinger Bands ±2σ（含 Z-Score）、半年線（MA120）、年線（MA240）與區間高低點。
-            4. **未回補跳空缺口（Unfilled Gaps ≥ 2%）**：標記尚未回補的向上／向下跳空缺口帶。
-            5. **突破（跌破）前高（前低）**：偵測近 15 個交易日是否站上前高（前高轉支撐）或跌破前低（前低轉壓力），並標出最近上方待突破前高與下方防守前低。
-            6. **突破（跌破）月線（MA20）、季線（MA60）**：精準追蹤最新一次向上突破／向下跌破月線與季線之日期、維持天數、均線斜率與乖離率。
+            textwrap.dedent(
+                """
+                1. **歷史成交密集區（Volume Profile，日線估算 `[ESTIMATE]`）**：計算觀察區間最大量核心帶（VPOC）、70% 核心成交帶（VAL–VAH）與前三大高量節點（HVN）。
+                2. **波段轉折支撐／壓力聚類（Swing Pivot Clustering）**：偵測波段局部高低點並以 ±3% 聚類，列出實際測試次數與發生日期。
+                3. **統計極端與均線位階**：日線與週線 Bollinger Bands ±2σ（含 Z-Score）、半年線（MA120）、年線（MA240）與區間高低點。
+                4. **未回補跳空缺口（Unfilled Gaps ≥ 2%）**：標記尚未回補的向上／向下跳空缺口帶。
+                5. **突破（跌破）前高（前低）**：偵測近 15 個交易日是否站上前高（前高轉支撐）或跌破前低（前低轉壓力），並標出最近上方待突破前高與下方防守前低。
+                6. **突破（跌破）月線（MA20）、季線（MA60）**：精準追蹤最新一次向上突破／向下跌破月線與季線之日期、維持天數、均線斜率與乖離率。
 
-            所有候選價位會自動以 **±2.6%** 進行多重匯聚聚類（Confluence），收斂為最具參考價值的上方壓力帶、現價匯聚帶與下方支撐帶。
-            """
+                所有候選價位會自動以 **±2.6%** 進行多重匯聚聚類（Confluence），收斂為最具參考價值的上方壓力帶、現價匯聚帶與下方支撐帶。
+                """
+            ).strip()
         )
 
-    st.markdown(
+    _render_html(
         f"""
         <div class="kp-footer">
           <strong>免責與治理聲明：</strong>{_esc(analysis['governanceNote'])}
           本工具採純公開市場行情計算，不儲存任何個人投資組合或觀察筆記；投資決策請務必自行評估基本面與風險。
         </div>
-        """,
-        unsafe_allow_html=True,
+        """
     )
 
 
